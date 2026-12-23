@@ -1,0 +1,51 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bhagyam Staff</title>
+<style>body{font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:14px}input,button{font-size:16px;padding:10px;margin:4px 0;border-radius:8px;border:1px solid #999}input{width:100%;box-sizing:border-box}.o{border:1px solid #999;border-radius:12px;padding:10px;margin:10px 0}.on{background:#16a34a;color:#fff}</style></head><body>
+<h2>Bhagyam House - Staff</h2>
+<div id="login"><input id="em" type="email" placeholder="Staff email"><input id="pw" type="password" placeholder="Password"><input id="key" hidden placeholder="Web API Key paste cheyandi"><button id="go">Login</button></div>
+<p id="msg"></p><button id="snd">🔔 Sound on</button><button id="out" hidden>Logout</button><div id="list"></div>
+<script>
+const DB='https://bhagyam-house-default-rtdb.asia-southeast1.firebasedatabase.app',$=id=>document.getElementById(id);
+let seen=null,ac;
+const beep=()=>{if(!ac)return;const o=ac.createOscillator();o.connect(ac.destination);o.frequency.value=880;o.start();o.stop(ac.currentTime+.8);navigator.vibrate?.(600)};
+$('snd').onclick=()=>{ac=ac||new AudioContext();ac.resume();beep()};
+let KEY='AIzaSyBfWjPNa30RLtqOT0OpDkULjJEWzzSOx9k',token='',timer;
+try{KEY=localStorage.getItem('staffKey')||KEY}catch(e){}
+function start(t){token=t;$('login').hidden=true;$('out').hidden=false;load();clearInterval(timer);timer=setInterval(load,10000)}
+async function refresh(){
+  let rt;try{rt=localStorage.getItem('staffRt')}catch(e){}
+  if(!rt)return false;
+  const r=await fetch('https://securetoken.googleapis.com/v1/token?key='+KEY,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=refresh_token&refresh_token='+encodeURIComponent(rt)});
+  if(!r.ok)return false;
+  token=(await r.json()).id_token;return true;
+}
+$('go').onclick=async()=>{
+  if(!$('key').hidden&&$('key').value.trim())KEY=$('key').value.trim();
+  try{
+    const r=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+KEY,{method:'POST',body:JSON.stringify({email:$('em').value.trim(),password:$('pw').value,returnSecureToken:true})});
+    const d=await r.json();
+    if(!r.ok){const m=d.error.message;$('msg').textContent='Login fail: '+m;if(/API key/i.test(m))$('key').hidden=false;return}
+    try{localStorage.setItem('staffRt',d.refreshToken);localStorage.setItem('staffKey',KEY)}catch(e){}
+    $('msg').textContent='';start(d.idToken);
+  }catch(e){$('msg').textContent='Internet check cheyandi'}
+};
+async function load(){
+  try{
+    let r=await fetch(DB+'/orders.json?auth='+token,{cache:'no-store'});
+    if(r.status===401&&await refresh())r=await fetch(DB+'/orders.json?auth='+token,{cache:'no-store'});
+    if(!r.ok){$('msg').textContent='Orders chadavaleka pothunna. Rules / UID check cheyandi';return}
+    const all=Object.entries(await r.json()||{}).filter(([,o])=>Date.now()-o.at<864e5).sort((a,b)=>b[1].at-a[1].at);
+    const dr=await fetch(DB+'/details.json?auth='+token,{cache:'no-store'});const det=dr.ok?await dr.json()||{}:{};
+    if(seen&&all.some(([id])=>!seen.has(id)))beep();seen=new Set(all.map(([id])=>id));
+    $('msg').textContent=all.length?'':'Inka orders levu';$('list').textContent='';
+    for(const [id,o] of all){
+      const d=document.createElement('div');d.className='o';
+      const h=document.createElement('b');h.textContent=o.no+' · '+new Date(o.at).toLocaleTimeString('en-IN')+' ';const p=document.createElement('pre');p.style.whiteSpace='pre-wrap';p.textContent=det[id]?.text||'';d.append(h,p);
+      for(const st of ['Preparing','Out','Delivered']){const b=document.createElement('button');b.textContent=st;if(o.status===st)b.className='on';
+        b.onclick=async()=>{const x=await fetch(DB+'/orders/'+id+'.json?auth='+token,{method:'PATCH',body:JSON.stringify({status:st})});if(!x.ok)$('msg').textContent='Save kaaledu';load()};d.append(b,' ')}
+      $('list').append(d);
+    }
+  }catch(e){$('msg').textContent='Internet check cheyandi'}
+}
+$('out').onclick=()=>{try{localStorage.removeItem('staffRt')}catch(e){}location.reload()};
+refresh().then(ok=>{if(ok)start(token)}).catch(()=>{});
+</script></body></html>
